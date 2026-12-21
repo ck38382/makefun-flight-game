@@ -40,9 +40,10 @@ export function stageShot(name) {
   mission.rings[0].passed = true;
   const f = newFlight(mission);
   Object.assign(f, {
-    x: 268, y: 218, z: 1880, heading: 0.20, pitch: 0.045, roll: 0.19,
+    x: 302, y: 226, z: 2060, heading: 0.21, pitch: 0.045, roll: 0.19,
     speed: 69, throttle: 0.76, verticalSpeed: 3.1, fuel: 84, damage: 0,
     score: 720, ringsDone: 1, time: 52,
+    message: 'Ring 1/8 threaded +720 — next ring ahead', messageUntil: 55,
   });
   return { flight: f, view: 'chase', screen: 'play' };
 }

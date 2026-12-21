@@ -291,6 +291,33 @@ export function drawMinimap(ctx, cam, f) {
   ctx.fillText('VALLEY MAP · N ↑', x + 10, y + 17);
 }
 
+/**
+ * Big centre callout for decisive moments (+750 through a ring, LANDED):
+ * pops in oversize, settles, fades — feedback you cannot miss mid-flight.
+ */
+export function drawCallout(ctx, cam, callout, now) {
+  const remain = callout.until - now;
+  const age = Math.max(0, 1.6 - remain);
+  const pop = age < 0.16 ? 1.35 - (age / 0.16) * 0.35 : 1;
+  const alpha = clamp(remain / 0.45, 0, 1);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.textAlign = 'center';
+  ctx.translate(cam.cx, cam.height * 0.335);
+  ctx.scale(pop, pop);
+  ctx.font = `900 64px ${FONT}`;
+  ctx.fillStyle = 'rgba(40,22,2,0.65)';
+  ctx.fillText(callout.text, 3, 3);
+  ctx.fillStyle = callout.colour;
+  ctx.fillText(callout.text, 0, 0);
+  ctx.font = `700 19px ${FONT}`;
+  ctx.fillStyle = 'rgba(20,30,40,0.6)';
+  ctx.fillText(callout.sub, 2, 34);
+  ctx.fillStyle = '#f4fbff';
+  ctx.fillText(callout.sub, 0, 32);
+  ctx.restore();
+}
+
 function bigTitle(ctx, cam, lines, accent = '#ffd27a') {
   ctx.textAlign = 'center';
   lines.forEach(([text, size, colour, weight = 800], i) => {

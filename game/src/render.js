@@ -68,8 +68,22 @@ export function drawSky(ctx, cam, time) {
     ctx.beginPath(); ctx.arc(sx, sy, cam.height * 0.035, 0, 7);
     ctx.fillStyle = '#ffe9b8'; ctx.fill();
   }
-  // Distant ridges: two jagged bands pinned near the horizon.
-  for (const [amp, base, colour, seed] of [[0.10, 0.02, 'rgba(70,96,128,0.75)', 3], [0.06, 0.045, 'rgba(52,78,96,0.9)', 7]]) {
+  // Warm horizon glow: a bright amber band hugging the skyline so the cool
+  // ridges and the gold objective read against it even at thumbnail size.
+  const horizonY = cam.cy - cam.focal * cam.horizonPitch + cam.height * 0.03;
+  const band = ctx.createLinearGradient(0, horizonY - cam.height * 0.20, 0, horizonY + cam.height * 0.05);
+  band.addColorStop(0, 'rgba(255,170,90,0)');
+  band.addColorStop(0.75, 'rgba(255,176,96,0.42)');
+  band.addColorStop(1, 'rgba(255,196,120,0.55)');
+  ctx.fillStyle = band;
+  ctx.fillRect(0, horizonY - cam.height * 0.20, cam.width, cam.height * 0.25);
+  // Distant ridges: three jagged bands, each nearer one darker and more
+  // saturated — aerial perspective gives the valley its depth.
+  for (const [amp, base, colour, seed] of [
+    [0.13, -0.015, 'rgba(146,166,196,0.55)', 11],
+    [0.10, 0.02, 'rgba(96,122,156,0.72)', 3],
+    [0.06, 0.045, 'rgba(52,78,100,0.92)', 7],
+  ]) {
     ctx.beginPath();
     ctx.moveTo(0, cam.height);
     for (let px = 0; px <= cam.width; px += 24) {
@@ -126,8 +140,17 @@ export function drawTerrain(ctx, cam) {
       const h = (a.h + b.h + c.h + e.h) / 4;
       const slope = clamp(Math.abs(c.h - a.h) / Math.max(30, rows[i + 1] - rows[i]), 0, 1);
       polygon(ctx, [a.p, b.p, c.p, e.p], terrainColour((a.wx + c.wx) / 2, (a.wz + c.wz) / 2, h, slope));
-      const haze = clamp((rows[i] - 2600) / 6800, 0, 0.72);
-      if (haze > 0.02) polygon(ctx, [a.p, b.p, c.p, e.p], `rgba(226,196,158,${haze.toFixed(3)})`);
+      // Dawn shadow bands: faces turned away from the north-east sun fall into
+      // long cool shadow, sunlit faces catch a warm wash. This is what makes
+      // the relief read instead of looking like flat patchwork.
+      const eastSlope = clamp((b.h - a.h) / Math.max(40, rows[i] * 0.125), -1, 1);
+      const shade = clamp(-eastSlope * 0.55 + slope * 0.18, -0.17, 0.42);
+      if (shade > 0.03) polygon(ctx, [a.p, b.p, c.p, e.p], `rgba(24,38,58,${shade.toFixed(3)})`);
+      else if (shade < -0.03) polygon(ctx, [a.p, b.p, c.p, e.p], `rgba(255,186,110,${(-shade).toFixed(3)})`);
+      // Distance haze desaturates toward pale blue-amber; near ground stays
+      // rich and fast, far ridges pale and slow — parallax you can feel.
+      const haze = clamp((rows[i] - 2200) / 6600, 0, 0.70);
+      if (haze > 0.02) polygon(ctx, [a.p, b.p, c.p, e.p], `rgba(214,196,178,${haze.toFixed(3)})`);
     }
   }
 }
@@ -137,7 +160,17 @@ export function drawRunway(ctx, cam, time) {
   const W = RUNWAY.halfWidth, L = RUNWAY.halfLength;
   const corners = [[-W, -L], [W, -L], [W, L], [-W, L]].map(([x, z]) => project(cam, x, 0.4, z));
   if (corners.some((p) => !p)) return;
-  polygon(ctx, corners, '#3c4148');
+  // Warm apron glow under the strip so the runway is the brightest ground
+  // feature on final, then the asphalt with a pale keyline.
+  const glowC = corners.map((p) => ({ x: cam.cx + (p.x - cam.cx) * 1.18, y: p.y + (p.y - cam.cy) * 0.10 }));
+  polygon(ctx, glowC, 'rgba(255,178,96,0.20)');
+  polygon(ctx, corners, '#33383f');
+  ctx.beginPath();
+  corners.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(250,244,226,0.85)';
+  ctx.lineWidth = clamp(corners[0].scale * 1.8, 1.4, 7);
+  ctx.stroke();
   const apron = [[-W - 70, -L + 60], [-W, -L + 60], [-W, -L + 300], [-W - 70, -L + 300]]
     .map(([x, z]) => project(cam, x, 0.3, z));
   if (apron.every(Boolean)) polygon(ctx, apron, '#565b61');
@@ -162,9 +195,13 @@ export function drawRunway(ctx, cam, time) {
     for (const x of [-W - 4, W + 4]) {
       const p = project(cam, x, 1.6, z);
       if (!p) continue;
-      const r = clamp(p.scale * 1.1, 1, 5);
+      const r = clamp(p.scale * 1.7, 1.6, 8);
+      const lit = Math.sin(time * 2.4 + z * 0.05) > 0;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.6, 0, 7);
+      ctx.fillStyle = lit ? 'rgba(255,190,90,0.30)' : 'rgba(255,170,80,0.12)';
+      ctx.fill();
       ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7);
-      ctx.fillStyle = Math.sin(time * 2.4 + z * 0.05) > 0 ? '#ffd27a' : '#c98f3d';
+      ctx.fillStyle = lit ? '#ffe2a0' : '#d99a45';
       ctx.fill();
     }
   }
@@ -212,29 +249,60 @@ export function drawRings(ctx, cam, f, time) {
   f.mission.rings.forEach((ring, index) => {
     if (ring.passed) return;
     const live = index === f.ringsDone;
+    // The live ring is drawn well oversize with a fat glowing rim: it is the
+    // focal point of the whole frame and must read at thumbnail size. The
+    // scoring radius stays RING_RADIUS; the halo is pure signposting.
+    const visualR = RING_RADIUS * (live ? 1.45 : 1.1);
     const pts = [];
-    for (let i = 0; i < 40; i++) {
-      const a = (i / 40) * Math.PI * 2;
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
       // Rings face the course: their plane is perpendicular to travel between gates.
-      const p = project(cam, ring.x + Math.cos(a) * RING_RADIUS, ring.y + Math.sin(a) * RING_RADIUS, ring.z);
+      const p = project(cam, ring.x + Math.cos(a) * visualR, ring.y + Math.sin(a) * visualR, ring.z);
       if (p) pts.push(p);
     }
     if (pts.length < 8) return;
-    const pulse = live ? 0.75 + 0.25 * Math.sin(time * 5) : 0.4;
-    ctx.beginPath();
-    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-    ctx.closePath();
-    ctx.strokeStyle = live ? `rgba(255,190,60,${pulse})` : 'rgba(190,220,240,0.5)';
-    ctx.lineWidth = clamp(pts[0].scale * (live ? 3.4 : 2), 1.4, 16);
+    const pulse = live ? 0.8 + 0.2 * Math.sin(time * 5) : 0.4;
+    const trace = () => {
+      ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+    };
+    if (live) {
+      // Outer glow, then a dark keyline so the gold pops off bright sky.
+      trace();
+      ctx.strokeStyle = `rgba(255,150,40,${0.30 * pulse})`;
+      ctx.lineWidth = clamp(pts[0].scale * 11, 6, 46);
+      ctx.stroke();
+      trace();
+      ctx.strokeStyle = 'rgba(60,32,4,0.55)';
+      ctx.lineWidth = clamp(pts[0].scale * 6.4, 4, 30);
+      ctx.stroke();
+    }
+    trace();
+    ctx.strokeStyle = live ? `rgba(255,196,64,${pulse})` : 'rgba(190,220,240,0.55)';
+    ctx.lineWidth = clamp(pts[0].scale * (live ? 5.2 : 2.4), 2, 24);
     ctx.stroke();
     if (live) {
-      ctx.strokeStyle = 'rgba(255,240,200,0.9)';
-      ctx.lineWidth = clamp(pts[0].scale * 1.1, 1, 5);
+      trace();
+      ctx.strokeStyle = 'rgba(255,248,220,0.98)';
+      ctx.lineWidth = clamp(pts[0].scale * 1.7, 1.4, 8);
       ctx.stroke();
+      // Four chevron ticks on the rim point the eye to the centre.
       const c = project(cam, objective.x, objective.y, objective.z);
       if (c) {
-        ctx.beginPath(); ctx.arc(c.x, c.y, clamp(c.scale * 2.2, 2, 9), 0, 7);
-        ctx.fillStyle = '#fff3cf'; ctx.fill();
+        const rr = clamp(c.scale * visualR, 8, 420);
+        ctx.strokeStyle = 'rgba(255,220,140,0.95)';
+        ctx.lineWidth = clamp(c.scale * 2.2, 2, 9);
+        for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+          const tx = c.x + Math.cos(a) * rr, ty = c.y + Math.sin(a) * rr;
+          ctx.beginPath();
+          ctx.moveTo(tx - Math.cos(a) * rr * 0.16, ty - Math.sin(a) * rr * 0.16);
+          ctx.lineTo(tx + Math.cos(a) * rr * 0.05, ty + Math.sin(a) * rr * 0.05);
+          ctx.stroke();
+        }
+        ctx.beginPath(); ctx.arc(c.x, c.y, clamp(c.scale * 2.6, 2.5, 11), 0, 7);
+        ctx.fillStyle = '#fff8e2'; ctx.fill();
+        ctx.strokeStyle = 'rgba(255,170,50,0.9)'; ctx.lineWidth = 2; ctx.stroke();
       }
     }
   });
@@ -262,6 +330,18 @@ export function drawTrees(ctx, cam) {
   for (const t of trees.slice(0, 420)) {
     const h = clamp(t.p.scale * t.size, 2, 90);
     const w = h * 0.34;
+    // Long dawn shadow raking west across the slope, plus a darker cluster
+    // mate behind — single cones read as noise, clusters read as forest.
+    if (t.p.depth < 2200) {
+      polygon(ctx, [
+        { x: t.p.x - w * 0.5, y: t.p.y }, { x: t.p.x + w * 0.5, y: t.p.y },
+        { x: t.p.x - h * 1.5, y: t.p.y + h * 0.16 },
+      ], 'rgba(26,42,44,0.30)');
+      polygon(ctx, [
+        { x: t.p.x + w * 0.2, y: t.p.y }, { x: t.p.x + w * 1.7, y: t.p.y },
+        { x: t.p.x + w * 0.95, y: t.p.y - h * 0.72 },
+      ], 'rgba(36,74,42,0.85)');
+    }
     polygon(ctx, [
       { x: t.p.x - w, y: t.p.y }, { x: t.p.x + w, y: t.p.y }, { x: t.p.x, y: t.p.y - h },
     ], t.p.depth > 1800 ? 'rgba(62,94,62,0.8)' : '#2f5d33');
@@ -281,10 +361,19 @@ export function drawClouds(ctx, cam, time) {
     const p = project(cam, bx, by, bz);
     if (!p || p.depth > 12000) continue;
     const w = clamp(p.scale * (260 + hash2(i, 41) * 320), 8, 520);
-    ctx.fillStyle = 'rgba(252,238,220,0.55)';
-    for (const [ox, oy, s] of [[0, 0, 1], [-0.45, 0.08, 0.7], [0.45, 0.06, 0.75], [0.1, -0.14, 0.62]]) {
+    const puffs = [[0, 0, 1], [-0.45, 0.08, 0.7], [0.45, 0.06, 0.75], [0.1, -0.14, 0.62]];
+    // Cool silhouette body first, offset down: dawn clouds are dark against
+    // the bright horizon, with only their tops catching fire.
+    ctx.fillStyle = 'rgba(74,92,122,0.50)';
+    for (const [ox, oy, s] of puffs) {
       ctx.beginPath();
-      ctx.ellipse(p.x + ox * w, p.y + oy * w * 0.4, w * 0.5 * s, w * 0.16 * s, 0, 0, 7);
+      ctx.ellipse(p.x + ox * w, p.y + oy * w * 0.4 + w * 0.045, w * 0.5 * s, w * 0.16 * s, 0, 0, 7);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,214,168,0.62)';
+    for (const [ox, oy, s] of puffs) {
+      ctx.beginPath();
+      ctx.ellipse(p.x + ox * w, p.y + oy * w * 0.4 - w * 0.035, w * 0.46 * s, w * 0.11 * s, 0, 0, 7);
       ctx.fill();
     }
   }
@@ -318,7 +407,7 @@ export function drawAircraft(ctx, cam, f, view, time) {
   for (const side of [-1, 1]) {
     polygon(ctx, [
       { x: side * 26, y: -6 }, { x: side * wingSpan / 2, y: 26 }, { x: side * wingSpan / 2, y: 58 }, { x: side * 30, y: 34 },
-    ], '#dfe6ea');
+    ], view === 'cockpit' ? '#aeb9c0' : '#b9c6cd');
     polygon(ctx, [
       { x: side * wingSpan * 0.40, y: 19 }, { x: side * wingSpan / 2, y: 26 },
       { x: side * wingSpan / 2, y: 58 }, { x: side * wingSpan * 0.40, y: 48 },
@@ -338,8 +427,9 @@ export function drawAircraft(ctx, cam, f, view, time) {
     polygon(ctx, [{ x: -96, y: 88 }, { x: 96, y: 88 }, { x: 78, y: 112 }, { x: -78, y: 112 }], '#cfd9de');
     polygon(ctx, [{ x: -7, y: 34 }, { x: 7, y: 34 }, { x: 5, y: -52 }, { x: -5, y: -52 }], '#e8762c');
     // Fuselage, spine stripe and canopy glass catching the dawn.
+    // Backlit by the dawn: mostly silhouette, one warm rim down the spine.
     const body = ctx.createLinearGradient(-34, 0, 34, 0);
-    body.addColorStop(0, '#aebac1'); body.addColorStop(0.5, '#f2f5f6'); body.addColorStop(1, '#98a6ae');
+    body.addColorStop(0, '#5d6b74'); body.addColorStop(0.42, '#c8d3d9'); body.addColorStop(0.58, '#e8ddc8'); body.addColorStop(1, '#4c5963');
     ctx.beginPath();
     ctx.moveTo(0, -104);
     ctx.bezierCurveTo(38, -84, 44, -24, 38, 40);
@@ -358,11 +448,82 @@ export function drawAircraft(ctx, cam, f, view, time) {
     ctx.beginPath(); ctx.ellipse(0, -122, 64, 11, 0, 0, 7);
     ctx.fillStyle = 'rgba(40,46,52,0.28)'; ctx.fill();
   } else {
-    // Cockpit nose and glareshield.
-    polygon(ctx, [{ x: -120, y: 130 }, { x: 120, y: 130 }, { x: 44, y: -34 }, { x: -44, y: -34 }], '#c7d2d8');
-    polygon(ctx, [{ x: -16, y: 130 }, { x: 16, y: 130 }, { x: 7, y: -30 }, { x: -7, y: -30 }], '#e8762c');
+    // Prop blur ahead of the nose: a translucent disc with two sweeping arcs,
+    // opacity and arc speed following throttle — speed you can see.
+    const spin = time * (14 + f.throttle * 30);
+    ctx.beginPath(); ctx.ellipse(0, -38, 148, 138, 0, 0, 7);
+    ctx.fillStyle = `rgba(38,44,52,${0.04 + f.throttle * 0.07})`; ctx.fill();
+    ctx.strokeStyle = `rgba(30,36,44,${0.20 + f.throttle * 0.26})`;
+    ctx.lineWidth = 10;
+    for (const off of [0, Math.PI]) {
+      ctx.beginPath();
+      ctx.ellipse(0, -38, 143, 133, 0, spin + off, spin + off + 1.15);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,214,160,0.16)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(0, -38, 148, 138, 0, 0, 7); ctx.stroke();
+    // Cockpit nose and glareshield, dark against the dawn.
+    polygon(ctx, [{ x: -120, y: 130 }, { x: 120, y: 130 }, { x: 44, y: -34 }, { x: -44, y: -34 }], '#8d9aa2');
+    polygon(ctx, [{ x: -16, y: 130 }, { x: 16, y: 130 }, { x: 7, y: -30 }, { x: -7, y: -30 }], '#c95f1e');
   }
   ctx.restore();
+}
+
+/**
+ * Wind streaks at speed: short pale lines streaming past the canopy edges,
+ * denser and longer the faster she flies. Pure screen-space, seeded by time
+ * so they rush outward from the vanishing point like real slipstream.
+ */
+export function drawSpeedStreaks(ctx, cam, f, time) {
+  const excess = clamp((f.speed - 58) / 55, 0, 1);
+  if (excess <= 0.02 || f.state !== 'flying') return;
+  ctx.lineCap = 'round';
+  const count = Math.round(10 + excess * 26);
+  for (let i = 0; i < count; i++) {
+    const seed = hash2(i, 977);
+    const angle = seed * Math.PI * 2;
+    const phase = (time * (0.55 + excess * 1.5) + hash2(i, 331)) % 1;
+    const r0 = 0.16 + phase * 0.75;
+    const x0 = cam.cx + Math.cos(angle) * cam.width * 0.52 * r0;
+    const y0 = cam.cy + Math.sin(angle) * cam.height * 0.52 * r0;
+    const len = (14 + excess * 64) * phase;
+    ctx.strokeStyle = `rgba(240,248,255,${(0.16 + excess * 0.38) * phase})`;
+    ctx.lineWidth = 1 + excess * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + Math.cos(angle) * len, y0 + Math.sin(angle) * len);
+    ctx.stroke();
+  }
+}
+
+/**
+ * Decisive-moment particles, world-space so they hang where the event
+ * happened: gold burst + expanding shock ring on a threaded gate, tan dust
+ * plume on touchdown. Each particle: {x,y,z,vx,vy,vz,life,maxLife,size,kind}.
+ */
+export function drawEffects(ctx, cam, effects) {
+  for (const e of effects) {
+    const t = 1 - e.life / e.maxLife; // 0 fresh -> 1 gone
+    if (e.kind === 'shock') {
+      const p = project(cam, e.x, e.y, e.z);
+      if (!p) continue;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, clamp(p.scale * (20 + t * 90), 4, 520), 0, 7);
+      ctx.strokeStyle = `rgba(255,214,120,${0.75 * (1 - t)})`;
+      ctx.lineWidth = clamp(7 * (1 - t) + 1, 1, 8);
+      ctx.stroke();
+      continue;
+    }
+    const p = project(cam, e.x, e.y, e.z);
+    if (!p) continue;
+    const r = clamp(p.scale * e.size * (e.kind === 'dust' ? 1 + t * 2.2 : 1), 1, 60);
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7);
+    ctx.fillStyle = e.kind === 'dust'
+      ? `rgba(214,188,150,${0.42 * (1 - t)})`
+      : `rgba(255,${205 - Math.round(t * 60)},90,${0.95 * (1 - t)})`;
+    ctx.fill();
+  }
 }
 
 /** Dawn birds: loose skeins crossing the valley, wings beating. */
